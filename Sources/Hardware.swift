@@ -186,7 +186,10 @@ enum Hardware {
             defer { IOObjectRelease(it) }
             while case let c = IOIteratorNext(it), c != 0 {
                 defer { IOObjectRelease(c) }
-                guard IOObjectConformsTo(c, "IOThunderboltPort") != 0, (prop(c, "Port Number") as? NSNumber)?.intValue == up,
+                // Lane adapters come in pairs (1+2, 3+4). macOS may hide the upstream one and report the
+                // bonded link on its partner, e.g. ThinkPad Thunderbolt 3 Dock: no port 1, port 2 = 20 Gb/s x2.
+                guard IOObjectConformsTo(c, "IOThunderboltPort") != 0, let pn = (prop(c, "Port Number") as? NSNumber)?.intValue,
+                      (pn + 1) / 2 == (up + 1) / 2,
                       let sp = (prop(c, "Current Link Speed") as? NSNumber)?.intValue,
                       let w = (prop(c, "Current Link Width") as? NSNumber)?.intValue, w == 1 || w == 2 else { continue }
                 let lane: Double = [0x8: 10e9, 0x4: 20e9, 0x2: 40e9][sp] ?? 0
@@ -195,6 +198,7 @@ enum Hardware {
                 let socket = (IORegistryEntrySearchCFProperty(sw, kIOServicePlane, "Socket ID" as CFString, kCFAllocatorDefault, o) as? String).flatMap { Int($0) }
                 let name = [prop(sw, "Device Vendor Name") as? String, prop(sw, "Device Model Name") as? String].compactMap { $0 }.joined(separator: " ")
                 r.append((socket, lane * Double(w), name))
+                break   // one entry per device, even if both lanes of the pair report the link
             }
         }
         return r
