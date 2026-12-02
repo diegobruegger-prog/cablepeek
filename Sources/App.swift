@@ -21,15 +21,15 @@ struct Card: View {
                     .background(Circle().fill(.primary.opacity(0.1))).contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .help(L("Auswerfen: ", "Eject: ") + volumes.joined(separator: ", "))
-            .accessibilityLabel(L("Auswerfen", "Eject"))
+            .help(L("Auswerfen: ", "Eject: ", "推出：") + volumes.joined(separator: ", "))
+            .accessibilityLabel(L("Auswerfen", "Eject", "推出"))
         }
     }
     var line: String {
         switch state {
-        case "busy": return L("Wird ausgeworfen …", "Ejecting …")
-        case "ok": return L("Ausgeworfen, Kabel kann raus", "Ejected, safe to unplug")
-        case "fail": return L("In Gebrauch, nicht ausgeworfen", "In use, not ejected")
+        case "busy": return L("Wird ausgeworfen …", "Ejecting …", "正在推出…")
+        case "ok": return L("Ausgeworfen, Kabel kann raus", "Ejected, safe to unplug", "已推出，可以安全拔出")
+        case "fail": return L("In Gebrauch, nicht ausgeworfen", "In use, not ejected", "设备正在使用，无法推出")
         default: return p.verdict ?? p.detail
         }
     }
@@ -41,7 +41,7 @@ struct Card: View {
             Image(systemName: p.sdMBs != nil ? "sdcard.fill" : p.slowStorage ? "exclamationmark" : (p.speedText == nil ? "cable.connector" : "bolt.fill"))
                 .font(.system(size: 13, weight: .semibold)).foregroundStyle(color).frame(width: 18)
             VStack(alignment: .leading, spacing: 2) {
-                Text(p.speedText ?? (settled ? L("Keine Daten", "No data") : L("Erkenne …", "Detecting …")))
+                Text(p.speedText ?? (settled ? L("Keine Daten", "No data", "暂无数据") : L("Erkenne …", "Detecting …", "正在检测…")))
                     .font(.system(size: 15, weight: .semibold, design: .rounded)).monospacedDigit()
                 if settled || p.speedText != nil {
                     Text(line).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
@@ -57,7 +57,10 @@ struct Card: View {
                                 Text(PortState.fmt(d.bps)).monospacedDigit().foregroundStyle(d.bps < 1e9 && !d.volumes.isEmpty ? .orange : .secondary)
                             }
                         }
-                        if p.listed.count > 6 { Text(L("und \(p.listed.count - 6) weitere", "and \(p.listed.count - 6) more")) }
+                        if p.listed.count > 6 {
+                            let remaining = p.listed.count - 6
+                            Text(L("und \(remaining) weitere", "and \(remaining) more", "另有 \(remaining) 台设备"))
+                        }
                     }
                     .font(.system(size: 11)).foregroundStyle(.secondary)
                     .frame(maxWidth: 280).padding(.top, 4)
@@ -275,7 +278,7 @@ struct Glass: ViewModifier {
             return true
         }
         img.isTemplate = true
-        img.accessibilityDescription = slow ? L("CablePeek: langsame Verbindung", "CablePeek: slow connection") : "CablePeek"
+        img.accessibilityDescription = slow ? L("CablePeek: langsame Verbindung", "CablePeek: slow connection", "CablePeek：低速连接") : "CablePeek"
         item.button?.image = img
     }
     var dwell: (port: Int, timer: Timer)?
@@ -328,9 +331,12 @@ struct Glass: ViewModifier {
         d.set(true, forKey: "coffeeAsked")
         DispatchQueue.main.asyncAfter(deadline: .now() + 12) { MainActor.assumeIsolated {
             let a = NSAlert()
-            a.messageText = L("Du nutzt CablePeek seit einer Woche.", "You've been using CablePeek for a week.")
-            a.informativeText = L("CablePeek ist kostenlos. Wenn es dir hilft, kannst du mir einen Kaffee spendieren.", "CablePeek is free. If it helps, you can buy me a coffee.")
-            a.addButton(withTitle: L("Kaffee spendieren", "Buy me a coffee")); a.addButton(withTitle: L("Nein danke", "No thanks"))
+            a.messageText = L("Du nutzt CablePeek seit einer Woche.", "You've been using CablePeek for a week.", "你已使用 CablePeek 一周。")
+            a.informativeText = L("CablePeek ist kostenlos. Wenn es dir hilft, kannst du mir einen Kaffee spendieren.",
+                                  "CablePeek is free. If it helps, you can buy me a coffee.",
+                                  "CablePeek 可以免费使用。如果它帮到了你，可以请我喝杯咖啡。")
+            a.addButton(withTitle: L("Kaffee spendieren", "Buy me a coffee", "请我喝杯咖啡"))
+            a.addButton(withTitle: L("Nein danke", "No thanks", "不用了，谢谢"))
             NSApp.activate(ignoringOtherApps: true)
             if a.runModal() == .alertFirstButtonReturn { self.coffee() }
         } }
@@ -355,9 +361,12 @@ struct Glass: ViewModifier {
     }
     @objc func copyDiagnostics() {
         NSPasteboard.general.clearContents(); NSPasteboard.general.setString(Self.diagnostics(), forType: .string)
-        let a = NSAlert(); a.messageText = L("Diagnose kopiert", "Diagnostics copied")
-        a.informativeText = L("Füge sie in ein GitHub-Issue ein. Sie enthält die Ports, Gerätenamen und dein Mac-Modell, keine Seriennummern.", "Paste it into a GitHub issue. It contains the ports, device names and your Mac model, no serial numbers.")
-        a.addButton(withTitle: L("Issue öffnen", "Open issue")); a.addButton(withTitle: "OK")
+        let a = NSAlert(); a.messageText = L("Diagnose kopiert", "Diagnostics copied", "已复制诊断信息")
+        a.informativeText = L("Füge sie in ein GitHub-Issue ein. Sie enthält die Ports, Gerätenamen und dein Mac-Modell, keine Seriennummern.",
+                              "Paste it into a GitHub issue. It contains the ports, device names and your Mac model, no serial numbers.",
+                              "请将诊断信息粘贴到 GitHub Issue 中。内容包括端口、设备名称和 Mac 型号，不含序列号。")
+        a.addButton(withTitle: L("Issue öffnen", "Open issue", "打开 GitHub Issue"))
+        a.addButton(withTitle: L("OK", "OK", "好"))
         NSApp.activate(ignoringOtherApps: true)
         if a.runModal() == .alertFirstButtonReturn { NSWorkspace.shared.open(URL(string: "https://github.com/diegobruegger-prog/cablepeek/issues/new")!) }
     }
@@ -368,11 +377,13 @@ struct Glass: ViewModifier {
             let a = NSAlert()
             do {
                 if try await Update.run(idle: { self.held.isEmpty && Eject.busy == 0 }) { return }
-                a.messageText = L("CablePeek \(Update.current) ist aktuell.", "CablePeek \(Update.current) is up to date.")
+                a.messageText = L("CablePeek \(Update.current) ist aktuell.", "CablePeek \(Update.current) is up to date.", "CablePeek \(Update.current) 已是最新版本。")
             } catch {
-                a.messageText = L("Update nicht möglich.", "Could not update.")
-                a.informativeText = L("Du kannst die neueste Version von der Website laden.", "You can get the latest version from the website.")
-                a.addButton(withTitle: L("Seite öffnen", "Open page")); a.addButton(withTitle: L("Abbrechen", "Cancel"))
+                a.messageText = L("Update nicht möglich.", "Could not update.", "无法更新。")
+                a.informativeText = L("Du kannst die neueste Version von der Website laden.", "You can get the latest version from the website.",
+                                      "你可以从网站下载最新版本。")
+                a.addButton(withTitle: L("Seite öffnen", "Open page", "打开网页"))
+                a.addButton(withTitle: L("Abbrechen", "Cancel", "取消"))
                 NSApp.activate(ignoringOtherApps: true)
                 if a.runModal() == .alertFirstButtonReturn { NSWorkspace.shared.open(Update.page) }
                 return
@@ -383,32 +394,45 @@ struct Glass: ViewModifier {
     func menuNeedsUpdate(_ m: NSMenu) {
         m.removeAllItems()
         ports = Hardware.scan(); icon()
+        let separator = L(": ", ": ", "：")
         for p in ports {
-            let i = NSMenuItem(title: "\(p.place): \(p.active ? (p.speedText ?? L("keine Daten", "no data")) : L("frei", "empty"))", action: nil, keyEquivalent: "")
+            let status = p.active ? (p.speedText ?? L("keine Daten", "no data", "暂无数据")) : L("frei", "empty", "未连接")
+            let i = NSMenuItem(title: "\(p.place)\(separator)\(status)", action: nil, keyEquivalent: "")
             if p.active {
                 let sub = NSMenu()
-                for d in p.devices { sub.addItem(withTitle: "\(d.name)\(d.volumes.isEmpty ? "" : " (\(d.volumes.joined(separator: ", ")))"): \(p.sdMBs != nil ? "\(p.speedText!) (\(p.sdMode))" : PortState.fmt(d.bps))", action: nil, keyEquivalent: "") }
-                if let c = p.charger {
-                    sub.addItem(withTitle: L("Laden", "Charging") + ": \(p.chargeText!)" + (c.maxWatts > c.watts ? L(", Netzteil bis \(c.maxWatts) W", ", charger up to \(c.maxWatts) W") : ""), action: nil, keyEquivalent: "")
+                for d in p.devices {
+                    let volumes = d.volumes.isEmpty ? "" : " (\(d.volumes.joined(separator: ", ")))"
+                    let speed = p.sdMBs != nil ? "\(p.speedText!) (\(p.sdMode))" : PortState.fmt(d.bps)
+                    sub.addItem(withTitle: "\(d.name)\(volumes)\(separator)\(speed)", action: nil, keyEquivalent: "")
                 }
-                if p.sdMBs == nil { sub.addItem(withTitle: p.cable.map { L("Kabelchip", "Cable chip") + ": \($0.speed), \($0.watts) W" } ?? L("Kein Kabelchip gefunden", "No cable chip found"), action: nil, keyEquivalent: "") }
+                if let c = p.charger, let charge = p.chargeText {
+                    let limit = c.maxWatts > c.watts ? L(", Netzteil bis \(c.maxWatts) W", ", charger up to \(c.maxWatts) W",
+                                                         "，充电器最高 \(c.maxWatts) W") : ""
+                    sub.addItem(withTitle: L("Laden", "Charging", "充电功率") + separator + charge + limit, action: nil, keyEquivalent: "")
+                }
+                if p.sdMBs == nil {
+                    let chip = p.cable.map { L("Kabelchip", "Cable chip", "线缆芯片") + separator + "\($0.speed), \($0.watts) W" }
+                    sub.addItem(withTitle: chip ?? L("Kein Kabelchip gefunden", "No cable chip found", "未检测到线缆芯片"), action: nil, keyEquivalent: "")
+                }
                 if let v = p.verdict { sub.addItem(withTitle: v, action: nil, keyEquivalent: "") }
                 i.submenu = sub
             }
             m.addItem(i)
         }
         m.addItem(.separator())
-        m.addItem(withTitle: L("Anzeigen", "Show now"), action: #selector(showAll), keyEquivalent: "").target = self
-        let l = m.addItem(withTitle: L("Beim Anmelden starten", "Launch at login"), action: #selector(login), keyEquivalent: ""); l.target = self
+        m.addItem(withTitle: L("Anzeigen", "Show now", "显示连接卡片"), action: #selector(showAll), keyEquivalent: "").target = self
+        let l = m.addItem(withTitle: L("Beim Anmelden starten", "Launch at login", "登录时启动"), action: #selector(login), keyEquivalent: ""); l.target = self
         l.state = SMAppService.mainApp.status == .enabled ? .on : .off
-        let u = m.addItem(withTitle: L("Automatische Updates", "Automatic updates"), action: #selector(autoUpdate), keyEquivalent: ""); u.target = self
+        let u = m.addItem(withTitle: L("Automatische Updates", "Automatic updates", "自动更新"), action: #selector(autoUpdate), keyEquivalent: ""); u.target = self
         u.state = Update.enabled ? .on : .off
-        let h = m.addItem(withTitle: L("Markierung am Rand zeigen", "Show edge markers"), action: #selector(edgeHints), keyEquivalent: ""); h.target = self
+        let h = m.addItem(withTitle: L("Markierung am Rand zeigen", "Show edge markers", "显示屏幕边缘标记"), action: #selector(edgeHints), keyEquivalent: ""); h.target = self
         h.state = Overlay.hintsOn ? .on : .off
-        m.addItem(withTitle: L("Nach Updates suchen (du hast \(Update.current))", "Check for updates (you have \(Update.current))"), action: #selector(updates), keyEquivalent: "").target = self
-        m.addItem(withTitle: L("Diagnose kopieren", "Copy diagnostics"), action: #selector(copyDiagnostics), keyEquivalent: "").target = self
-        m.addItem(withTitle: L("Kaffee spendieren", "Buy me a coffee"), action: #selector(coffee), keyEquivalent: "").target = self
-        m.addItem(withTitle: L("Beenden", "Quit"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let check = L("Nach Updates suchen (du hast \(Update.current))", "Check for updates (you have \(Update.current))",
+                      "检查更新（当前版本 \(Update.current)）")
+        m.addItem(withTitle: check, action: #selector(updates), keyEquivalent: "").target = self
+        m.addItem(withTitle: L("Diagnose kopieren", "Copy diagnostics", "复制诊断信息"), action: #selector(copyDiagnostics), keyEquivalent: "").target = self
+        m.addItem(withTitle: L("Kaffee spendieren", "Buy me a coffee", "请我喝杯咖啡"), action: #selector(coffee), keyEquivalent: "").target = self
+        m.addItem(withTitle: L("Beenden", "Quit", "退出"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     }
 }
 

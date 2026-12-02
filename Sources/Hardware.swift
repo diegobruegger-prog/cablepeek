@@ -1,8 +1,15 @@
 import Foundation
 import IOKit
 
-let german = Locale.preferredLanguages.first?.hasPrefix("de") ?? false
-func L(_ de: String, _ en: String) -> String { german ? de : en }
+private let preferredLanguage = Locale.Language(identifier: Locale.preferredLanguages.first ?? "en")
+
+func L(_ de: String, _ en: String, _ zhHans: String) -> String {
+    switch preferredLanguage.languageCode?.identifier {
+    case "de": return de
+    case "zh" where preferredLanguage.script?.identifier == "Hans": return zhHans
+    default: return en
+    }
+}
 
 struct Cable { var speed: String; var bps: Double; var watts: Int }
 /// Negotiated charging contract (USB-PD) and the charger's total power offering.
@@ -22,10 +29,12 @@ struct PortState {
     var sdMode = ""
     var place: String {
         if magsafe { return "MagSafe" }
-        if sdMBs != nil || location == "sd" { return L("SD-Karte", "SD card") }
-        if location.isEmpty { return "Port \(number)" }
-        let t = ["left": "links", "right": "rechts", "back": "hinten", "front": "vorne", "middle": "Mitte"]
-        let s = location.split(separator: "-").map { german ? (t[String($0)] ?? String($0)) : String($0) }.joined(separator: " ")
+        if sdMBs != nil || location == "sd" { return L("SD-Karte", "SD card", "SD 卡") }
+        if location.isEmpty { return L("Port \(number)", "Port \(number)", "端口 \(number)") }
+        let t = ["left": L("links", "left", "左侧"), "right": L("rechts", "right", "右侧"),
+                 "back": L("hinten", "back", "后方"), "front": L("vorne", "front", "前方"),
+                 "middle": L("Mitte", "middle", "中部")]
+        let s = location.split(separator: "-").map { t[String($0)] ?? String($0) }.joined(separator: L(" ", " ", ""))
         return s.prefix(1).uppercased() + s.dropFirst()
     }
     var transports: [String] = []
@@ -67,30 +76,39 @@ struct PortState {
     }
     static func copyTime(_ bps: Double) -> String { duration(100_000 / realMBs(bps)) }
     static func duration(_ s: Double) -> String {
-        return s < 90 ? "\(Int(s)) s" : s < 5400 ? "\(Int((s / 60).rounded())) min" : String(format: "%.1f h", s / 3600)
+        if s < 90 { return "\(Int(s)) \(L("s", "s", "秒"))" }
+        if s < 5400 { return "\(Int((s / 60).rounded())) \(L("min", "min", "分钟"))" }
+        return String(format: "%.1f %@", s / 3600, L("h", "h", "小时"))
     }
     var detail: String {
         // SD: bus limit minus about 10% for protocol overhead; the card itself may be slower.
         if let s = sdMBs, let m = main {
             let who = m.volumes.isEmpty ? m.name : m.volumes.joined(separator: ", ")
-            return L("SD-Karte · \(who) · 100 GB ab \(Self.duration(100_000 / (s * 0.9)))", "SD card · \(who) · 100 GB in about \(Self.duration(100_000 / (s * 0.9)))")
+            let time = Self.duration(100_000 / (s * 0.9))
+            return L("SD-Karte · \(who) · 100 GB ab \(time)", "SD card · \(who) · 100 GB in about \(time)",
+                     "SD 卡 · \(who) · 传输 100 GB 约需 \(time)")
         }
+        let charging = charger.map { L(" · lädt mit \($0.watts) W", " · charging at \($0.watts) W", " · 充电功率 \($0.watts) W") } ?? ""
         if let m = main {
             let who = m.volumes.isEmpty ? m.name : m.volumes.joined(separator: ", ")
-            let s = m.volumes.isEmpty ? who : L("\(who) · 100 GB ab \(Self.copyTime(m.bps))", "\(who) · 100 GB in about \(Self.copyTime(m.bps))")
-            return charger.map { s + L(" · lädt mit \($0.watts) W", " · charging at \($0.watts) W") } ?? s
+            if m.volumes.isEmpty { return who + charging }
+            let time = Self.copyTime(m.bps)
+            return L("\(who) · 100 GB ab \(time)", "\(who) · 100 GB in about \(time)", "\(who) · 传输 100 GB 约需 \(time)") + charging
         }
-        if isThunderbolt, tbBps != nil { return "Thunderbolt" + (tbName.isEmpty ? "" : " · \(tbName)") + (charger.map { L(" · lädt mit \($0.watts) W", " · charging at \($0.watts) W") } ?? "") }
-        if isThunderbolt { return L("Thunderbolt / USB4 verbunden", "Thunderbolt / USB4 connected") + (charger.map { L(" · lädt mit \($0.watts) W", " · charging at \($0.watts) W") } ?? "") }
+        if isThunderbolt, tbBps != nil { return "Thunderbolt" + (tbName.isEmpty ? "" : " · \(tbName)") + charging }
+        if isThunderbolt { return L("Thunderbolt / USB4 verbunden", "Thunderbolt / USB4 connected", "已连接 Thunderbolt / USB4") + charging }
         // As with devices, show only the name; voltage and the charger's maximum are in the menu.
         // MagSafe is only the cable; behind it is a regular USB-C charger, either PD or a slower one.
         if let c = charger {
-            let kind = c.pd ? L("PD-Netzteil", "PD charger") : L("Langsames Netzteil", "Slow charger")
-            if let w = cableLimit { return kind + L(" · Kabel begrenzt auf \(w) W", " · cable limits it to \(w) W") }
+            let kind = c.pd ? L("PD-Netzteil", "PD charger", "PD 充电器") : L("Langsames Netzteil", "Slow charger", "低速充电器")
+            if let w = cableLimit { return kind + L(" · Kabel begrenzt auf \(w) W", " · cable limits it to \(w) W", " · 线缆将功率限制在 \(w) W") }
             return magsafe ? "MagSafe · " + kind : kind
         }
-        if let c = cable { return L("Nur Kabel oder Strom · Kabel bis \(c.speed)", "Cable or power only · cable up to \(c.speed)") }
-        return L("Kein Datengerät erkannt", "No data device detected")
+        if let c = cable {
+            return L("Nur Kabel oder Strom · Kabel bis \(c.speed)", "Cable or power only · cable up to \(c.speed)",
+                     "仅连接线缆或电源 · 线缆最高支持 \(c.speed)")
+        }
+        return L("Kein Datengerät erkannt", "No data device detected", "未检测到数据设备")
     }
     /// The cable's chip allows less power than the charger offers, and the contract sits at that limit.
     var cableLimit: Int? {
@@ -99,9 +117,11 @@ struct PortState {
     }
     var verdict: String? {
         guard slowStorage, let m = main else { return nil }
-        if let c = cable, c.bps <= m.bps { return L("Das Kabel kann nur USB 2", "This cable is USB 2 only") }
-        if let c = cable, c.bps > 1e9 { return L("Kabel kann mehr. Stecker oder Gerät prüfen", "Cable can do more. Check plug or device") }
-        return L("Bremse: Kabel, Stecker oder Gerät", "Bottleneck: cable, plug or device")
+        if let c = cable, c.bps <= m.bps { return L("Das Kabel kann nur USB 2", "This cable is USB 2 only", "此线缆仅支持 USB 2") }
+        if let c = cable, c.bps > 1e9 {
+            return L("Kabel kann mehr. Stecker oder Gerät prüfen", "Cable can do more. Check plug or device", "线缆支持更高速率，请检查插头或设备")
+        }
+        return L("Bremse: Kabel, Stecker oder Gerät", "Bottleneck: cable, plug or device", "可能的瓶颈：线缆、插头或设备")
     }
 }
 
@@ -174,7 +194,7 @@ enum Hardware {
             // MB/s = clock × data lines / 8; DDR transfers data twice per clock.
             let mbs = mhz * width / 8 * (mode.contains("DDR") ? 2 : 1)
             let info = prop(e, "Card Characteristics") as? [String: Any]
-            let name = (info?["Product Name"] as? String).map { "SD \($0)" } ?? L("SD-Karte", "SD card")
+            let name = (info?["Product Name"] as? String).map { "SD \($0)" } ?? L("SD-Karte", "SD card", "SD 卡")
             p.sdMBs = mbs; p.sdMode = mode
             p.devices = [Device(name: name, bps: mbs * 8e6, volumes: volumes(e, mounts()), loc: 0)]
         }
@@ -271,7 +291,7 @@ enum Hardware {
         each("IOUSBHostDevice") { e in
             guard let l = (prop(e, "locationID") as? NSNumber)?.uint32Value, let n = bus[l >> 24],
                   let s = (prop(e, "UsbLinkSpeed") as? NSNumber)?.doubleValue else { return }
-            let name = prop(e, "USB Product Name") as? String ?? L("USB-Gerät", "USB device")
+            let name = prop(e, "USB Product Name") as? String ?? L("USB-Gerät", "USB device", "USB 设备")
             let hub = (prop(e, "bDeviceClass") as? NSNumber)?.intValue == 9
             ports[n]?.devices.append(Device(name: name, bps: s, volumes: volumes(e, m), loc: l, hub: hub))
         }
