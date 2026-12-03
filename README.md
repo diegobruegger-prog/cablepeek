@@ -46,7 +46,11 @@ Everything comes from the IORegistry: the port position (`port-location`), the U
 
 ## Contributing
 
-Bug reports and pull requests are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md).
+Contributions, bug reports, and feature suggestions are welcome!
+
+If you would like to contribute to CablePeek, please read our [Contributing Guidelines](CONTRIBUTING.md) before getting started.
+
+The guide covers setting up your local development environment, forking and cloning the repository, creating branches, building and testing changes, and submitting pull requests.
 
 For deeper cable and power diagnostics, use [WhatCable](https://github.com/darrylmorley/whatcable).
 
