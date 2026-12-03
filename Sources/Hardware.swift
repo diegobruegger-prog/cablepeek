@@ -7,7 +7,7 @@ func L(_ de: String, _ en: String) -> String { german ? de : en }
 struct Cable { var speed: String; var bps: Double; var watts: Int }
 /// Negotiated charging contract (USB-PD) and the charger's total power offering.
 struct Charger { var watts: Int; var volts: Double; var maxWatts: Int; var pd: Bool }
-struct Device: Equatable { var name: String; var bps: Double; var volumes: [String]; var loc: UInt32 }
+struct Device: Equatable { var name: String; var bps: Double; var volumes: [String]; var loc: UInt32; var hub = false }
 struct PortState {
     var number: Int
     var active = false
@@ -47,6 +47,8 @@ struct PortState {
             storage.isEmpty ? a.bps > b.bps : a.bps < b.bps
         }
     }
+    /// Everything behind a hub or dock, without the hubs themselves, in plug order.
+    var listed: [Device] { devices.filter { !$0.hub }.sorted { $0.loc < $1.loc } }
     var slowStorage: Bool { sdMBs == nil && (main.map { !$0.volumes.isEmpty && $0.bps < 1e9 }) ?? false }
     var speedText: String? {
         if let s = sdMBs { return "\(Int(s.rounded())) MB/s" }
@@ -84,10 +86,16 @@ struct PortState {
         // MagSafe is only the cable; behind it is a regular USB-C charger, either PD or a slower one.
         if let c = charger {
             let kind = c.pd ? L("PD-Netzteil", "PD charger") : L("Langsames Netzteil", "Slow charger")
+            if let w = cableLimit { return kind + L(" · Kabel begrenzt auf \(w) W", " · cable limits it to \(w) W") }
             return magsafe ? "MagSafe · " + kind : kind
         }
         if let c = cable { return L("Nur Kabel oder Strom · Kabel bis \(c.speed)", "Cable or power only · cable up to \(c.speed)") }
         return L("Kein Datengerät erkannt", "No data device detected")
+    }
+    /// The cable's chip allows less power than the charger offers, and the contract sits at that limit.
+    var cableLimit: Int? {
+        guard !magsafe, let c = charger, let cb = cable, c.maxWatts > cb.watts, c.watts >= cb.watts - 2 else { return nil }
+        return cb.watts
     }
     var verdict: String? {
         guard slowStorage, let m = main else { return nil }
@@ -186,7 +194,10 @@ enum Hardware {
             defer { IOObjectRelease(it) }
             while case let c = IOIteratorNext(it), c != 0 {
                 defer { IOObjectRelease(c) }
-                guard IOObjectConformsTo(c, "IOThunderboltPort") != 0, (prop(c, "Port Number") as? NSNumber)?.intValue == up,
+                // Lane adapters come in pairs (1+2, 3+4). macOS may hide the upstream one and report the
+                // bonded link on its partner, e.g. ThinkPad Thunderbolt 3 Dock: no port 1, port 2 = 20 Gb/s x2.
+                guard IOObjectConformsTo(c, "IOThunderboltPort") != 0, let pn = (prop(c, "Port Number") as? NSNumber)?.intValue,
+                      (pn + 1) / 2 == (up + 1) / 2,
                       let sp = (prop(c, "Current Link Speed") as? NSNumber)?.intValue,
                       let w = (prop(c, "Current Link Width") as? NSNumber)?.intValue, w == 1 || w == 2 else { continue }
                 let lane: Double = [0x8: 10e9, 0x4: 20e9, 0x2: 40e9][sp] ?? 0
@@ -195,9 +206,19 @@ enum Hardware {
                 let socket = (IORegistryEntrySearchCFProperty(sw, kIOServicePlane, "Socket ID" as CFString, kCFAllocatorDefault, o) as? String).flatMap { Int($0) }
                 let name = [prop(sw, "Device Vendor Name") as? String, prop(sw, "Device Model Name") as? String].compactMap { $0 }.joined(separator: " ")
                 r.append((socket, lane * Double(w), name))
+                break   // one entry per device, even if both lanes of the pair report the link
             }
         }
         return r
+    }
+    /// locationID = bus byte, then one nibble per hub port. a is above d if its path is a prefix of d's.
+    static func above(_ a: UInt32, _ d: UInt32) -> Bool {
+        guard a >> 24 == d >> 24 else { return false }
+        var depth = 0
+        while depth < 6, (a >> (20 - 4 * UInt32(depth))) & 0xF != 0 { depth += 1 }
+        guard depth > 0 else { return false }
+        let mask: UInt32 = 0xFF00_0000 | (0x00FF_FFFF & ~(0x00FF_FFFF >> (4 * UInt32(depth))))
+        return a & mask == d & mask && (d >> (20 - 4 * UInt32(depth))) & 0xF != 0
     }
     static func scan() -> [PortState] {
         var ports: [Int: PortState] = [:]
@@ -251,7 +272,16 @@ enum Hardware {
             guard let l = (prop(e, "locationID") as? NSNumber)?.uint32Value, let n = bus[l >> 24],
                   let s = (prop(e, "UsbLinkSpeed") as? NSNumber)?.doubleValue else { return }
             let name = prop(e, "USB Product Name") as? String ?? L("USB-Gerät", "USB device")
-            ports[n]?.devices.append(Device(name: name, bps: s, volumes: volumes(e, m), loc: l))
+            let hub = (prop(e, "bDeviceClass") as? NSNumber)?.intValue == 9
+            ports[n]?.devices.append(Device(name: name, bps: s, volumes: volumes(e, m), loc: l, hub: hub))
+        }
+        // Behind a hub, a device is never faster than the links between it and the Mac.
+        for (n, p) in ports where p.devices.count > 1 {
+            ports[n]?.devices = p.devices.map { d in
+                var d = d
+                for a in p.devices where a.loc != d.loc && Self.above(a.loc, d.loc) { d.bps = min(d.bps, a.bps) }
+                return d
+            }
         }
         // One Thunderbolt device: unambiguous. For multiple devices, assign only by socket number.
         let tb = thunderbolt(), tbPorts = ports.values.filter { $0.isThunderbolt }.map(\.number)

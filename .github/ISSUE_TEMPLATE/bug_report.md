@@ -11,7 +11,7 @@ about: Wrong speed, wrong side, nothing shown
 
 **What was plugged in, and into which port?**
 
-**Output of `--dump`** (it contains your drive names, change them if you like)
+**Diagnostics**: menu bar icon, "Copy diagnostics", then paste here (it contains your drive names, change them if you like). On versions before 0.9, run in Terminal:
 
 ```
 /Applications/CablePeek.app/Contents/MacOS/CablePeek --dump
