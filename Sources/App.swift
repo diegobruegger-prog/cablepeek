@@ -34,8 +34,7 @@ struct Card: View {
         }
     }
     /// Charger without USB-PD: same lightning bolt, just orange.
-    var slowCharge: Bool { p.main == nil && !p.isThunderbolt && p.charger?.pd == false }
-    var color: Color { p.slowStorage || slowCharge ? .orange : (p.speedText == nil ? .secondary : .green) }
+    var color: Color { p.slowStorage || p.slowCharge ? .orange : (p.speedText == nil ? .secondary : .green) }
     var body: some View {
         HStack(spacing: 11) {
             Image(systemName: p.sdMBs != nil ? "sdcard.fill" : p.slowStorage ? "exclamationmark" : (p.speedText == nil ? "cable.connector" : "bolt.fill"))
@@ -118,7 +117,8 @@ struct Glass: ViewModifier {
                 let w = NSPanel(contentRect: r, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
                 w.isOpaque = false; w.backgroundColor = .clear; w.hasShadow = false
                 w.level = .statusBar; w.ignoresMouseEvents = true; w.hidesOnDeactivate = false
-                w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+                // No .fullScreenAuxiliary: markers stay off full-screen apps such as videos and slides.
+                w.collectionBehavior = [.canJoinAllSpaces, .stationary]
                 w.contentView = NSHostingView(rootView: Hint())
                 hints[p.number] = w; return w
             }()
@@ -268,18 +268,24 @@ struct Glass: ViewModifier {
     }
     func icon() {
         let slow = ports.contains { $0.active && $0.slowStorage }
+        // Charging problems count once the port has settled: USB-PD is negotiated about 0.5 s after plugging in.
+        let settled = { (p: PortState) in self.connectedAt[p.number].map { Date().timeIntervalSince($0) > 3 } ?? true }
+        let weakCharge = ports.contains { $0.active && !$0.magsafe && settled($0) && ($0.cableLimit != nil || $0.slowCharge) }
+        let dot = slow || weakCharge
         // Custom icon: USB-C port. Slow = small dot, not a warning triangle.
         // Width only includes the dot area when the dot is shown (#10: empty space on the right).
-        let img = NSImage(size: NSSize(width: slow ? 24 : 19, height: 16), flipped: false) { _ in
-            NSColor.black.set()
+        let img = NSImage(size: NSSize(width: dot ? 24 : 19, height: 16), flipped: false) { _ in
+            (dot ? NSColor.systemRed : NSColor.black).set()
             let port = NSBezierPath(roundedRect: NSRect(x: 1, y: 4, width: 17, height: 8), xRadius: 4, yRadius: 4)
             port.lineWidth = 1.5; port.stroke()
             NSBezierPath(roundedRect: NSRect(x: 5, y: 7.1, width: 9, height: 1.8), xRadius: 0.9, yRadius: 0.9).fill()
-            if slow { NSBezierPath(ovalIn: NSRect(x: 19, y: 10.5, width: 4.5, height: 4.5)).fill() }
+            if dot { NSBezierPath(ovalIn: NSRect(x: 19, y: 10.5, width: 4.5, height: 4.5)).fill() }
             return true
         }
-        img.isTemplate = true
-        img.accessibilityDescription = slow ? L("CablePeek: langsame Verbindung", "CablePeek: slow connection", "CablePeek：低速连接") : "CablePeek"
+        // Red when something is slow or limits charging; otherwise a template image that follows the menu bar colour.
+        img.isTemplate = !dot
+        img.accessibilityDescription = slow ? L("CablePeek: langsame Verbindung", "CablePeek: slow connection", "CablePeek：低速连接")
+            : weakCharge ? L("CablePeek: langsames Laden", "CablePeek: slow charging", "CablePeek：充电较慢") : "CablePeek"
         item.button?.image = img
     }
     var dwell: (port: Int, timer: Timer)?
@@ -351,7 +357,9 @@ struct Glass: ViewModifier {
         var out = "CablePeek \(Update.current) · macOS \(ProcessInfo.processInfo.operatingSystemVersionString) · \(model) · screens \(screens)\n"
         for p in Hardware.scan() {
             let at: String = Overlay.edge(p).map { "\(Int($0.midX)),\(Int($0.midY))" } ?? "-"
-            let cable: String = p.cable.map { "\($0.speed) \($0.watts)W" } ?? "no chip"
+            let cable: String = p.cable.map { c in
+                "\(c.speed) \(c.watts)W \(c.active ? "active" : "passive")" + (c.metres.map { " ~\($0)m" } ?? "") + (c.vendorID.map { String(format: " vid %04x", $0) } ?? "")
+            } ?? "no chip"
             let charge: String = p.charger.map { "\(p.chargeText ?? "") (max \($0.maxWatts) W)" } ?? "no charge"
             let tb: String = p.tbBps.map { "| TB \(PortState.fmt($0)) \(p.tbName)" } ?? ""
             let parts: [String] = [p.place, "#\(p.number)", at, p.active ? "active" : "empty", p.speedText ?? "-", "|", p.detail, "|", p.verdict ?? "-", "|", cable, "|", charge, "|", p.transports.joined(separator: ","), tb]
@@ -412,7 +420,7 @@ struct Glass: ViewModifier {
                     sub.addItem(withTitle: L("Laden", "Charging", "充电功率") + separator + charge + limit, action: nil, keyEquivalent: "")
                 }
                 if p.sdMBs == nil {
-                    let chip = p.cable.map { L("Kabelchip", "Cable chip", "线缆芯片") + separator + "\($0.speed), \($0.watts) W" }
+                    let chip = p.cable.map { L("Kabelchip", "Cable chip", "线缆芯片") + separator + "\($0.speed), \($0.watts) W, \($0.extra)" }
                     sub.addItem(withTitle: chip ?? L("Kein Kabelchip gefunden", "No cable chip found", "未检测到线缆芯片"), action: nil, keyEquivalent: "")
                 }
                 if let v = p.verdict { sub.addItem(withTitle: v, action: nil, keyEquivalent: "") }
