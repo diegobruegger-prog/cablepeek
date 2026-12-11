@@ -275,14 +275,15 @@ struct Glass: ViewModifier {
         // Custom icon: USB-C port. Slow = small dot, not a warning triangle.
         // Width only includes the dot area when the dot is shown (#10: empty space on the right).
         let img = NSImage(size: NSSize(width: dot ? 24 : 19, height: 16), flipped: false) { _ in
-            NSColor.black.set()
+            (dot ? NSColor.systemRed : NSColor.black).set()
             let port = NSBezierPath(roundedRect: NSRect(x: 1, y: 4, width: 17, height: 8), xRadius: 4, yRadius: 4)
             port.lineWidth = 1.5; port.stroke()
             NSBezierPath(roundedRect: NSRect(x: 5, y: 7.1, width: 9, height: 1.8), xRadius: 0.9, yRadius: 0.9).fill()
             if dot { NSBezierPath(ovalIn: NSRect(x: 19, y: 10.5, width: 4.5, height: 4.5)).fill() }
             return true
         }
-        img.isTemplate = true
+        // Red when something is slow or limits charging; otherwise a template image that follows the menu bar colour.
+        img.isTemplate = !dot
         img.accessibilityDescription = slow ? L("CablePeek: langsame Verbindung", "CablePeek: slow connection", "CablePeek：低速连接")
             : weakCharge ? L("CablePeek: langsames Laden", "CablePeek: slow charging", "CablePeek：充电较慢") : "CablePeek"
         item.button?.image = img
