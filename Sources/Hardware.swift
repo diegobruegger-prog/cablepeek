@@ -58,6 +58,8 @@ struct PortState {
     }
     /// Everything behind a hub or dock, without the hubs themselves, in plug order.
     var listed: [Device] { devices.filter { !$0.hub }.sorted { $0.loc < $1.loc } }
+    /// Charger without USB-PD and nothing else on the port: charges slowly.
+    var slowCharge: Bool { main == nil && !isThunderbolt && charger?.pd == false }
     var slowStorage: Bool { sdMBs == nil && (main.map { !$0.volumes.isEmpty && $0.bps < 1e9 }) ?? false }
     var speedText: String? {
         if let s = sdMBs { return "\(Int(s.rounded())) MB/s" }

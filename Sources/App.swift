@@ -34,8 +34,7 @@ struct Card: View {
         }
     }
     /// Charger without USB-PD: same lightning bolt, just orange.
-    var slowCharge: Bool { p.main == nil && !p.isThunderbolt && p.charger?.pd == false }
-    var color: Color { p.slowStorage || slowCharge ? .orange : (p.speedText == nil ? .secondary : .green) }
+    var color: Color { p.slowStorage || p.slowCharge ? .orange : (p.speedText == nil ? .secondary : .green) }
     var body: some View {
         HStack(spacing: 11) {
             Image(systemName: p.sdMBs != nil ? "sdcard.fill" : p.slowStorage ? "exclamationmark" : (p.speedText == nil ? "cable.connector" : "bolt.fill"))
@@ -299,18 +298,24 @@ struct Glass: ViewModifier {
     }
     func icon() {
         let slow = ports.contains { $0.active && $0.slowStorage }
+        // Charging problems count once the port has settled: USB-PD is negotiated about 0.5 s after plugging in.
+        let settled = { (p: PortState) in self.connectedAt[p.number].map { Date().timeIntervalSince($0) > 3 } ?? true }
+        let weakCharge = ports.contains { $0.active && settled($0) && ($0.cableLimit != nil || $0.slowCharge) }
         // Custom icon: USB-C port. Slow = small dot, not a warning triangle.
         // Width only includes the dot area when the dot is shown (#10: empty space on the right).
         let img = NSImage(size: NSSize(width: slow ? 24 : 19, height: 16), flipped: false) { _ in
-            NSColor.black.set()
+            (weakCharge ? NSColor.systemRed : NSColor.black).set()
             let port = NSBezierPath(roundedRect: NSRect(x: 1, y: 4, width: 17, height: 8), xRadius: 4, yRadius: 4)
             port.lineWidth = 1.5; port.stroke()
             NSBezierPath(roundedRect: NSRect(x: 5, y: 7.1, width: 9, height: 1.8), xRadius: 0.9, yRadius: 0.9).fill()
             if slow { NSBezierPath(ovalIn: NSRect(x: 19, y: 10.5, width: 4.5, height: 4.5)).fill() }
             return true
         }
-        img.isTemplate = true
-        img.accessibilityDescription = slow ? L("CablePeek: langsame Verbindung", "CablePeek: slow connection", "CablePeek：低速连接") : "CablePeek"
+        // Red only for a charging problem; otherwise a template image that follows the menu bar colour.
+        img.isTemplate = !weakCharge
+        let problems = [slow ? L("langsame Verbindung", "slow connection", "低速连接") : nil,
+                        weakCharge ? L("langsames Laden", "slow charging", "充电较慢") : nil].compactMap { $0 }
+        img.accessibilityDescription = "CablePeek" + (problems.isEmpty ? "" : L(": ", ": ", "：") + problems.joined(separator: L(", ", ", ", "，")))
         item.button?.image = img
     }
     var dwell: (port: Int, timer: Timer)?

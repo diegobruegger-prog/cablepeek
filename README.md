@@ -26,6 +26,7 @@ brew install --cask diegobruegger-prog/tap/cablepeek
 - Charging (since 0.8): if the cable's chip allows less power than the charger offers, the card says the cable limits it, for example to 60 W.
 - Edge markers (since 0.6, on by default since 0.7): a small glass mark stays at the screen edge next to every port in use, so you know where to hover. Turn them off with "Show edge markers" in the menu.
 - USB-A ports are not shown. On desktop Macs the card appears at the edge of the main screen.
+- Menu bar icon: a dot means a slow drive. Red means charging is limited, by the cable or by a charger without USB-PD.
 - Link speed depends on cable, plug and device. If the cable has a readable chip, CablePeek uses it. If it cannot tell what is slow, it says so.
 - Copy times are best-case estimates from the link speed, not measurements.
 - It reads port information, drive names and the pointer position. It does not open your files.
