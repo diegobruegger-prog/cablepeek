@@ -33,9 +33,8 @@ struct Card: View {
         default: return p.verdict ?? p.detail
         }
     }
-    /// Charger without USB-PD: same lightning bolt, just orange.
-    var slowCharge: Bool { p.main == nil && !p.isThunderbolt && p.charger?.pd == false }
-    var color: Color { p.slowStorage || slowCharge ? .orange : (p.speedText == nil ? .secondary : .green) }
+    /// Slow drive or slow charging: orange.
+    var color: Color { !p.notes.isEmpty ? .orange : (p.speedText == nil ? .secondary : .green) }
     var body: some View {
         HStack(spacing: 11) {
             Image(systemName: p.sdMBs != nil ? "sdcard.fill" : p.slowStorage ? "exclamationmark" : (p.speedText == nil ? "cable.connector" : "bolt.fill"))
@@ -44,8 +43,16 @@ struct Card: View {
                 Text(p.speedText ?? (settled ? L("Keine Daten", "No data", "暂无数据") : L("Erkenne …", "Detecting …", "正在检测…")))
                     .font(.system(size: 15, weight: .semibold, design: .rounded)).monospacedDigit()
                 if settled || p.speedText != nil {
-                    Text(line).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
-                    if p.verdict != nil && state.isEmpty { Text(p.detail).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1) }
+                    if state.isEmpty && !p.notes.isEmpty {
+                        ForEach(Array(p.notes.enumerated()), id: \.offset) { _, n in
+                            Text(n.title).font(.system(size: 11, weight: .semibold)).lineLimit(1)
+                            Text(n.advice).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                        // With only a charger, the note already says everything.
+                        if p.main != nil || p.isThunderbolt { Text(p.detail).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1) }
+                    } else {
+                        Text(line).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                    }
                 }
                 // Hovered with several devices behind a hub or dock: each one with its own speed.
                 if interactive && p.sdMBs == nil && p.listed.count > 1 {
@@ -143,7 +150,7 @@ struct Glass: ViewModifier {
             return CGDisplayIsBuiltin(id.uint32Value) != 0
         } ?? NSScreen.main
     }
-    static let size = NSSize(width: 420, height: 200)
+    static let size = NSSize(width: 420, height: 260)
     static func left(_ p: PortState) -> Bool { !p.location.hasPrefix("right") && p.location != "sd" }
     static func frame(_ p: PortState) -> NSRect? {
         guard let s = screen() else { return nil }
@@ -291,11 +298,16 @@ struct Glass: ViewModifier {
             // Type-C is briefly selected first (5 V, 15 W); USB-PD follows after ~0.5 s. Don't show it until then;
             // pure 5 V chargers still appear after the settling period.
             if !settled, p.charger?.pd == false { p.charger = nil }
-            let key = "\(p.speedText ?? "")|\(p.verdict ?? "")|\(p.detail)|\(settled || p.speedText != nil)"
+            let key = "\(p.speedText ?? "")|\(p.notes.map(\.title).joined(separator: "|"))|\(p.detail)|\(settled || p.speedText != nil)"
             if shown[p.number] != key, !held.contains(p.number) { shown[p.number] = key; overlay.show(p, settled: settled) }
             if age > 8 { connectedAt[p.number] = nil }
         }
         ports = now; icon(); overlay.syncHints(ports); schedule()
+    }
+    /// USB-PD is negotiated about 0.5 s after plugging in, so charging notes count only once the port has settled.
+    func notes(_ p: PortState) -> [Note] {
+        let settled = connectedAt[p.number].map { Date().timeIntervalSince($0) > 3 } ?? true
+        return settled ? p.notes : p.notes.filter { $0 != p.chargeNote }
     }
     func icon() {
         let slow = ports.contains { $0.active && $0.slowStorage }
@@ -312,6 +324,9 @@ struct Glass: ViewModifier {
         img.isTemplate = true
         img.accessibilityDescription = slow ? L("CablePeek: langsame Verbindung", "CablePeek: slow connection", "CablePeek：低速连接") : "CablePeek"
         item.button?.image = img
+        // Hovering the icon explains it.
+        let tip = ports.flatMap { p in notes(p).map { "\(p.place)\(L(": ", ": ", "："))\($0.title)\n\($0.advice)" } }.joined(separator: "\n\n")
+        item.button?.toolTip = tip.isEmpty ? nil : tip
     }
     var dwell: (port: Int, timer: Timer)?
     var held: Set<Int> = []
@@ -430,6 +445,13 @@ struct Glass: ViewModifier {
         m.removeAllItems()
         ports = Hardware.scan(); icon()
         let separator = L(": ", ": ", "：")
+        // Problems first, readable without opening a submenu.
+        let problems = ports.flatMap { p in notes(p).map { (p.place, $0) } }
+        for (place, n) in problems {
+            m.addItem(withTitle: "⚠︎ \(place)\(separator)\(n.title)", action: nil, keyEquivalent: "")
+            m.addItem(withTitle: n.advice, action: nil, keyEquivalent: "").indentationLevel = 1
+        }
+        if !problems.isEmpty { m.addItem(.separator()) }
         for p in ports {
             let status = p.active ? (p.speedText ?? L("keine Daten", "no data", "暂无数据")) : L("frei", "empty", "未连接")
             let i = NSMenuItem(title: "\(p.place)\(separator)\(status)", action: nil, keyEquivalent: "")

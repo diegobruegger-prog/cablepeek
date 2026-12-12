@@ -15,6 +15,8 @@ struct Cable { var speed: String; var bps: Double; var watts: Int }
 /// Negotiated charging contract (USB-PD) and the charger's total power offering.
 struct Charger { var watts: Int; var volts: Double; var maxWatts: Int; var pd: Bool }
 struct Device: Equatable { var name: String; var bps: Double; var volumes: [String]; var loc: UInt32; var hub = false }
+/// Something is slower than it could be: the cause, and what to do about it.
+struct Note: Equatable { var title: String; var advice: String }
 struct PortState {
     var number: Int
     var active = false
@@ -58,6 +60,8 @@ struct PortState {
     }
     /// Everything behind a hub or dock, without the hubs themselves, in plug order.
     var listed: [Device] { devices.filter { !$0.hub }.sorted { $0.loc < $1.loc } }
+    /// Charger without USB-PD and nothing else on the port: charges slowly.
+    var slowCharge: Bool { main == nil && !isThunderbolt && charger?.pd == false }
     var slowStorage: Bool { sdMBs == nil && (main.map { !$0.volumes.isEmpty && $0.bps < 1e9 }) ?? false }
     var speedText: String? {
         if let s = sdMBs { return "\(Int(s.rounded())) MB/s" }
@@ -123,6 +127,37 @@ struct PortState {
         }
         return L("Bremse: Kabel, Stecker oder Gerät", "Bottleneck: cable, plug or device", "可能的瓶颈：线缆、插头或设备")
     }
+    /// Slow drive: the cause (verdict) and what to try.
+    var driveNote: Note? {
+        guard let v = verdict, let m = main else { return nil }
+        if let c = cable, c.bps <= m.bps {
+            return Note(title: v, advice: L("Nimm ein Kabel mit 10 Gb/s oder mehr", "Use a cable rated 10 Gb/s or faster", "请使用 10 Gb/s 或更快的线缆"))
+        }
+        if devices.contains(where: { $0.hub && Hardware.above($0.loc, m.loc) }) {
+            return Note(title: v, advice: L("Laufwerk direkt am Mac statt am Hub anschließen", "Try the drive directly on the Mac, not through the hub",
+                                            "请将硬盘直接连接到 Mac，而不是通过集线器"))
+        }
+        if cable != nil {
+            return Note(title: v, advice: L("Stecker umdrehen oder anderen Port testen", "Flip the plug or try another port", "请翻转插头或换一个端口"))
+        }
+        return Note(title: v, advice: L("Zuerst ein Kabel mit 10 Gb/s testen", "Try a cable rated 10 Gb/s first", "请先尝试 10 Gb/s 的线缆"))
+    }
+    /// Charging slower than it could: the cause and what to change.
+    var chargeNote: Note? {
+        guard let c = charger else { return nil }
+        if let w = cableLimit {
+            let need = c.maxWatts > 100 ? 240 : 100
+            return Note(title: L("Kabel begrenzt das Laden auf \(w) W", "Cable limits charging to \(w) W", "线缆将充电功率限制在 \(w) W"),
+                        advice: L("Netzteil kann \(c.maxWatts) W. Nimm ein \(need)-W-Kabel", "Charger offers \(c.maxWatts) W. Use a \(need) W cable",
+                                  "充电器可提供 \(c.maxWatts) W，请使用 \(need) W 线缆"))
+        }
+        if slowCharge {
+            return Note(title: L("Langsames Laden: kein USB-PD", "Slow charging: no USB Power Delivery", "充电较慢：不支持 USB-PD"),
+                        advice: L("Nimm ein USB-C-Netzteil mit Power Delivery", "Use a USB-C charger with Power Delivery", "请使用支持 USB-PD 的 USB-C 充电器"))
+        }
+        return nil
+    }
+    var notes: [Note] { active ? [driveNote, chargeNote].compactMap { $0 } : [] }
 }
 
 enum Hardware {

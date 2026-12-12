@@ -27,6 +27,7 @@ brew install --cask diegobruegger-prog/tap/cablepeek
 - Edge markers (since 0.6, on by default since 0.7): a small glass mark stays at the screen edge next to every port in use, so you know where to hover. Turn them off with "Show edge markers" in the menu.
 - USB-A ports are not shown. On desktop Macs the card appears at the edge of the main screen.
 - Link speed depends on cable, plug and device. If the cable has a readable chip, CablePeek uses it. If it cannot tell what is slow, it says so.
+- Notes: for a slow drive or slow charging, the card, the menu and the icon's tooltip say what limits it and what to try.
 - Copy times are best-case estimates from the link speed, not measurements.
 - It reads port information, drive names and the pointer position. It does not open your files.
 - **Automatic updates are on by default.** Once a day, and shortly after launch, it asks GitHub for a newer release and installs it. Updates must carry an Ed25519 signature made with a key that is not on GitHub. Nothing about your Mac is sent, GitHub sees the request like any other. Turn it off in the menu. There is no other network use.
