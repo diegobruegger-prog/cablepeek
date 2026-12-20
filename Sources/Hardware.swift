@@ -86,8 +86,9 @@ struct PortState {
     /// The fastest device connected directly to the port counts; hubs often have slower peripherals behind them.
     var main: Device? {
         let storage = devices.filter { !$0.volumes.isEmpty }
+        // At equal speed the device wins over the hub it hangs on (Neo: iPhone behind a USB 2 hub, #24).
         return (storage.isEmpty ? devices : storage).min { a, b in
-            storage.isEmpty ? a.bps > b.bps : a.bps < b.bps
+            a.bps != b.bps ? (storage.isEmpty ? a.bps > b.bps : a.bps < b.bps) : !a.hub && b.hub
         }
     }
     /// Everything behind a hub or dock, without the hubs themselves, in plug order.
@@ -296,6 +297,15 @@ enum Hardware {
             return Screen(name: name ?? L("Bildschirm", "Display", "显示器"), w: m.pixelWidth, h: m.pixelHeight, hz: hz, best: max(best, hz))
         }
     }
+    /// Some Macs (first seen on MacBook Neo and macOS 27.2) show no contract at the port. macOS still knows the adapter,
+    /// but not where it is: use the only port in use, or else the only port in use that carries no data (#22, #24).
+    static func chargerPort(_ ports: [PortState]) -> Int? {
+        let used = ports.filter { $0.active && $0.number < sdBase }
+        guard !used.contains(where: { $0.charger != nil }) else { return nil }
+        if used.count == 1 { return used[0].number }
+        let power = used.filter { $0.devices.isEmpty && $0.screen == nil && $0.transports.allSatisfy { $0 == "CC" } }
+        return power.count == 1 ? power[0].number : nil
+    }
     /// The connected power adapter as macOS reports it, without the port it is on.
     static func adapter() -> Charger? {
         (IOPSCopyExternalPowerAdapterDetails()?.takeRetainedValue() as? [String: Any]).flatMap(adapter)
@@ -369,8 +379,6 @@ enum Hardware {
         }
         // Some Macs (first seen on MacBook Neo, Mac17,5) show no contract at the port. macOS still knows the adapter;
         // use it only when no port has a charger and a single port is in use, so there is no guessing.
-        let used = ports.values.filter { $0.active && $0.number < sdBase }
-        if used.count == 1, used[0].charger == nil, let a = adapter() { ports[used[0].number]?.charger = a }
         var bus: [UInt32: Int] = [:]
         each("AppleUSBHostPort") { e in
             guard let l = (prop(e, "locationID") as? NSNumber)?.uint32Value else { return }
@@ -401,6 +409,7 @@ enum Hardware {
             guard let n = tb.count == 1 && tbPorts.count == 1 ? tbPorts.first : t.socket.flatMap({ tbPorts.contains($0) ? $0 : nil }) else { continue }
             ports[n]?.tbBps = t.bps; ports[n]?.tbName = t.name
         }
+        if let n = chargerPort(Array(ports.values)), let a = adapter() { ports[n]?.charger = a }
         // External display: only when it is clear which port it is on (one display, one port with DisplayPort,
         // or one Thunderbolt port without drives). HDMI displays stay in the menu only.
         let ext = screens()
