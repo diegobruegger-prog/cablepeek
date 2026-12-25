@@ -138,7 +138,9 @@ struct Glass: ViewModifier {
     func syncHints(_ ports: [PortState]) {
         lastPorts = ports
         var want: Set<Int> = []
-        for p in ports where Self.hintsOn && p.active && panels[p.number] == nil {
+        // Off while an app covers the screen, e.g. a video in full screen (#25).
+        let on = Self.hintsOn && ports.contains { $0.active } && !(Self.screen().map(FullScreen.covered) ?? false)
+        for p in ports where on && p.active && panels[p.number] == nil {
             guard let f = Self.frame(p), let s = Self.screen() else { continue }
             want.insert(p.number)
             let r = NSRect(x: Self.left(p) ? s.frame.minX : s.frame.maxX - 14, y: f.midY - 26, width: 14, height: 52)
@@ -146,7 +148,7 @@ struct Glass: ViewModifier {
                 let w = NSPanel(contentRect: r, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
                 w.isOpaque = false; w.backgroundColor = .clear; w.hasShadow = false
                 w.level = .statusBar; w.ignoresMouseEvents = true; w.hidesOnDeactivate = false
-                // No .fullScreenAuxiliary: markers stay off full-screen apps such as videos and slides.
+                // No .fullScreenAuxiliary, but macOS 27 shows them on full-screen Spaces anyway; syncHints hides them there.
                 w.collectionBehavior = [.canJoinAllSpaces, .stationary]
                 w.contentView = NSHostingView(rootView: Hint())
                 hints[p.number] = w; return w
@@ -267,6 +269,13 @@ struct Glass: ViewModifier {
         for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification, NSWorkspace.didRenameVolumeNotification] {
             ws.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.soon() } }
         }
+        // Full screen switches the Space or the front app: check the edge markers right away and again after the animation.
+        for name in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification] {
+            ws.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.recheckHints() }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { MainActor.assumeIsolated { self?.recheckHints() } }
+            }
+        }
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { Overlay.screenChanged(); self?.soon() }
         }
@@ -381,6 +390,7 @@ struct Glass: ViewModifier {
     }
     @objc func showAll() { for p in Hardware.scan() where p.active { overlay.show(p, settled: true, seconds: 8) } }
     @objc func edgeHints() { Overlay.hintsOn.toggle(); overlay.syncHints(ports) }
+    func recheckHints() { overlay.syncHints(ports) }
     @objc func login() {
         do { if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() } else { try SMAppService.mainApp.register() } }
         catch { NSAlert(error: error).runModal() }
