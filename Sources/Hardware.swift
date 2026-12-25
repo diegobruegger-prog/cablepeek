@@ -221,7 +221,8 @@ enum Hardware {
     static func location(_ e: io_registry_entry_t) -> String {
         let o = IOOptionBits(kIORegistryIterateRecursively | kIORegistryIterateParents)
         guard let d = IORegistryEntrySearchCFProperty(e, kIOServicePlane, "port-location" as CFString, kCFAllocatorDefault, o) as? Data else { return "" }
-        return String(decoding: d.prefix { $0 != 0 }, as: UTF8.self).lowercased()
+        // Newer Macs (Mac17,2, M5 MacBook Pro) say "left-rear" where older ones say "left-back".
+        return String(decoding: d.prefix { $0 != 0 }, as: UTF8.self).lowercased().replacingOccurrences(of: "rear", with: "back")
     }
     static let sdBase = 200
     /// Built-in SD slot. Old card values remain when no card is present, so read only while connected.
@@ -317,6 +318,13 @@ enum Hardware {
         let pd = w > 15 || mv > 5500 || (d["Description"] as? String ?? "").lowercased().hasPrefix("pd")
         return Charger(watts: w, volts: (mv / 100).rounded() / 10, maxWatts: w, pd: pd, system: true)
     }
+    /// The USB-C port a USB bus belongs to. The path names the port exactly as IOPort does (…/Port-USB-C@4), so it wins
+    /// over usb-c-port-number, which can differ: on Mac17,2 (M5 MacBook Pro) the right port is Port-USB-C@4 but its
+    /// usb-c-port-number is 3. Older Macs may lack the path; then the number is used.
+    static func usbPort(path: String?, number: Data?) -> Int? {
+        if let path, let r = path.range(of: "/Port-USB-C@", options: .backwards), let n = Int(path[r.upperBound...]) { return n }
+        return number?.first.map(Int.init)
+    }
     static func scan() -> [PortState] {
         var ports: [Int: PortState] = [:]
         each("IOPort") { e in
@@ -381,11 +389,9 @@ enum Hardware {
         // use it only when no port has a charger and a single port is in use, so there is no guessing.
         var bus: [UInt32: Int] = [:]
         each("AppleUSBHostPort") { e in
-            guard let l = (prop(e, "locationID") as? NSNumber)?.uint32Value else { return }
-            if let d = prop(e, "usb-c-port-number") as? Data, let n = d.first { bus[l >> 24] = Int(n); return }
-            // Newer Macs (e.g. Mac17,9) lack this value but provide the path to the port: …/Port-USB-C@2
-            if let path = prop(e, "UsbIOPort") as? String, let r = path.range(of: "/Port-USB-C@", options: .backwards),
-               let n = Int(path[r.upperBound...]) { bus[l >> 24] = n }
+            guard let l = (prop(e, "locationID") as? NSNumber)?.uint32Value,
+                  let n = usbPort(path: prop(e, "UsbIOPort") as? String, number: prop(e, "usb-c-port-number") as? Data) else { return }
+            bus[l >> 24] = n
         }
         let m = mounts()
         each("IOUSBHostDevice") { e in
